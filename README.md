@@ -3,44 +3,8 @@
 > An autonomous AI platform that converts an idea into a production-ready ML system — with self-healing infrastructure, agentic MLOps pipelines, and a self-improving feedback loop.
 
 ## Architecture
-User Idea (text)
-│
-▼
-┌─────────────────┐
-│ AI Architect │ ← LLM reasoning (Groq/Gemini)
-│ Agent │ Breaks idea → data pipeline + model + infra design
-└────────┬────────┘
-│
-▼
-┌─────────────────┐
-│ Code Generator │ ← LangChain agents generate FastAPI + Dockerfiles + Helm
-└────────┬────────┘
-│
-▼
-┌─────────────────┐
-│ Orchestrator │ ← Go service — coordinates all agents via task queue
-└────────┬────────┘
-├──────────────────────────────┐
-▼ ▼
-┌─────────────────┐ ┌─────────────────┐
-│ Model Trainer │ │ Infra Provision │
-│ (MLflow) │ │ (Terraform/K8s) │
-└────────┬────────┘ └─────────────────┘
-│
-▼
-┌─────────────────┐
-│ RAG Pipeline │ ← Embeddings + Qdrant vector DB
-└────────┬────────┘
-│
-▼
-┌─────────────────┐
-│ Observability │ ← Prometheus + Grafana + drift detection
-└────────┬────────┘
-│
-▼
-┌─────────────────┐
-│ Self-Improver │ ← Monitors metrics → retrains → redeploys
-└─────────────────┘
+<img width="2816" height="1536" alt="Gemini_Generated_Image_owpebkowpebkowpe" src="https://github.com/user-attachments/assets/c63e0d09-6042-4fec-8d6a-92cf10f5b8b4" />
+
 
 
 ## Tech Stack
