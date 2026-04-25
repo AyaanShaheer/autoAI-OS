@@ -19,6 +19,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - autoai-net
 
   redis:
     image: redis:7-alpine
@@ -32,6 +34,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - autoai-net
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -41,6 +45,8 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks:
+      - autoai-net
 
   minio:
     image: minio/minio:latest
@@ -59,28 +65,31 @@ services:
       interval: 30s
       timeout: 20s
       retries: 3
+    networks:
+      - autoai-net
 
   # ─── MLOps ────────────────────────────────────────────────
   mlflow:
-    image: ghcr.io/mlflow/mlflow:v2.11.0
+    build:
+      context: ./infra/docker/mlflow
+      dockerfile: Dockerfile
+    image: autoai-os/mlflow:latest
     restart: unless-stopped
     command: >
       mlflow server
-      --backend-store-uri postgresql://${POSTGRES_USER:-autoai}:${POSTGRES_PASSWORD:-autoai_secret}@postgres:5432/${POSTGRES_DB:-autoai_os}
-      --default-artifact-root s3://autoai-mlflow-artifacts
+      --backend-store-uri postgresql://autoai:autoai_secret@postgres:5432/autoai_os
+      --default-artifact-root /mlflow/artifacts
       --host 0.0.0.0
       --port 5000
-    environment:
-      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
     ports:
       - "5000:5000"
+    volumes:
+      - mlflow_artifacts:/mlflow/artifacts
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
-        condition: service_healthy
+    networks:
+      - autoai-net
 
   # ─── Monitoring ───────────────────────────────────────────
   prometheus:
@@ -89,8 +98,10 @@ services:
     ports:
       - "9090:9090"
     volumes:
-      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
+    networks:
+      - autoai-net
 
   grafana:
     image: grafana/grafana:latest
@@ -103,8 +114,158 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
       - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
     depends_on:
       - prometheus
+    networks:
+      - autoai-net
+
+  # ─── AutoAI OS Services ───────────────────────────────────
+  architect-agent:
+    build:
+      context: ./services/architect-agent
+      dockerfile: Dockerfile
+    image: autoai-os/architect-agent:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8001:8001"
+    networks:
+      - autoai-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  code-generator:
+    build:
+      context: ./services/code-generator
+      dockerfile: Dockerfile
+    image: autoai-os/code-generator:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8002:8002"
+    volumes:
+      - generated_code:/tmp/autoai-generated
+    networks:
+      - autoai-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  rag-pipeline:
+    build:
+      context: ./services/rag-pipeline
+      dockerfile: Dockerfile
+    image: autoai-os/rag-pipeline:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8003:8003"
+    environment:
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6333"
+    depends_on:
+      - qdrant
+    networks:
+      - autoai-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+  model-trainer:
+    build:
+      context: ./services/model-trainer
+      dockerfile: Dockerfile
+    image: autoai-os/model-trainer:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8004:8004"
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - generated_code:/tmp/autoai-generated
+    depends_on:
+      - mlflow
+    networks:
+      - autoai-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    image: autoai-os/api-gateway:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    environment:
+      ARCHITECT_URL: http://architect-agent:8001
+      CODEGEN_URL:   http://code-generator:8002
+      RAG_URL:       http://rag-pipeline:8003
+      TRAINER_URL:   http://model-trainer:8004
+    depends_on:
+      - architect-agent
+      - code-generator
+      - rag-pipeline
+      - model-trainer
+    networks:
+      - autoai-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: autoai-os/frontend:latest
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - autoai-net
+
+  self-monitor:
+    build:
+      context: ./services/self-monitor
+      dockerfile: Dockerfile
+    image: autoai-os/self-monitor:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8005:8005"
+    environment:
+      TRAINER_URL: http://model-trainer:8004
+      ARCHITECT_URL: http://architect-agent:8001
+    depends_on:
+      - model-trainer
+      - architect-agent
+    networks:
+      - autoai-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 
 volumes:
   postgres_data:
@@ -113,3 +274,10 @@ volumes:
   minio_data:
   prometheus_data:
   grafana_data:
+  mlflow_artifacts:
+  generated_code:
+
+networks:
+  autoai-net:
+    driver: bridge
+

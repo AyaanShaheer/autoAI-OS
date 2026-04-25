@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+structlog
+prometheus-fastapi-instrumentator
+jinja2
+httpx

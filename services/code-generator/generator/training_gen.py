@@ -1,0 +1,110 @@
+from .schemas import GeneratedFile
+
+
+def generate_training_script(arch: dict) -> GeneratedFile:
+    project = arch["project_name"]
+    models = arch.get("models", [])
+    model_info = models[0] if models else {
+        "algorithm": "XGBoost", "framework": "scikit-learn",
+        "input_features": ["feature1"], "type": "classification"
+    }
+
+    algorithm  = model_info.get("algorithm", "XGBoost")
+    framework  = model_info.get("framework", "scikit-learn")
+    features   = model_info.get("input_features", ["feature1", "feature2"])
+    model_type = model_info.get("type", "classification")
+
+    model_map = {
+        "XGBoost":            ("xgboost",             "XGBClassifier" if "class" in model_type else "XGBRegressor"),
+        "RandomForest":       ("sklearn.ensemble",     "RandomForestClassifier"),
+        "LogisticRegression": ("sklearn.linear_model", "LogisticRegression"),
+        "IsolationForest":    ("sklearn.ensemble",     "IsolationForest"),
+        "LightGBM":           ("lightgbm",             "LGBMClassifier"),
+    }
+    lib, cls = model_map.get(algorithm, ("sklearn.ensemble", "RandomForestClassifier"))
+
+    L = []
+    L.append('# AutoAI OS - Generated Training Script')
+    L.append('# Project: ' + project + ' | Algorithm: ' + algorithm)
+    L.append('import os, pickle')
+    L.append('import pandas as pd')
+    L.append('import numpy as np')
+    L.append('import mlflow')
+    L.append('from sklearn.model_selection import train_test_split')
+    L.append('from sklearn.metrics import roc_auc_score, precision_score, recall_score, f1_score, classification_report')
+    L.append('from sklearn.preprocessing import StandardScaler')
+    L.append('from ' + lib + ' import ' + cls)
+    L.append('')
+    L.append('MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")')
+    L.append('EXPERIMENT_NAME     = os.getenv("MLFLOW_EXPERIMENT_NAME", "' + project + '")')
+    L.append('MODEL_OUTPUT_PATH   = "model.pkl"')
+    L.append('SCALER_OUTPUT_PATH  = "scaler.pkl"')
+    L.append('FEATURES            = ' + repr(features))
+    L.append('TARGET_COLUMN       = "label"')
+    L.append('')
+    L.append('mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)')
+    L.append('mlflow.set_experiment(EXPERIMENT_NAME)')
+    L.append('mlflow.sklearn.autolog(disable=True)')
+    L.append('')
+    L.append('')
+    L.append('def load_data(path="data/train.csv"):')
+    L.append('    if os.path.exists(path):')
+    L.append('        return pd.read_csv(path)')
+    L.append('    print("No data found - generating synthetic data...")')
+    L.append('    return _synthetic(10000)')
+    L.append('')
+    L.append('')
+    L.append('def _synthetic(n):')
+    L.append('    np.random.seed(42)')
+    L.append('    data = {f: np.random.randn(n) for f in FEATURES}')
+    L.append('    data[TARGET_COLUMN] = (np.random.rand(n) < 0.05).astype(int)')
+    L.append('    return pd.DataFrame(data)')
+    L.append('')
+    L.append('')
+    L.append('def train():')
+    L.append('    df = load_data()')
+    L.append('    print(f"Loaded {len(df)} rows | positive rate: {df[TARGET_COLUMN].mean()*100:.2f}%")')
+    L.append('    X = df[FEATURES].fillna(0)')
+    L.append('    y = df[TARGET_COLUMN]')
+    L.append('    X_train, X_test, y_train, y_test = train_test_split(')
+    L.append('        X, y, test_size=0.2, random_state=42, stratify=y)')
+    L.append('    scaler = StandardScaler()')
+    L.append('    X_train_s = scaler.fit_transform(X_train)')
+    L.append('    X_test_s  = scaler.transform(X_test)')
+    L.append('    model = ' + cls + '(n_estimators=100, max_depth=6, learning_rate=0.1, random_state=42)')
+    L.append('    with mlflow.start_run(run_name="' + project + '-baseline") as run:')
+    L.append('        mlflow.log_param("algorithm", "' + algorithm + '")')
+    L.append('        mlflow.log_param("n_samples", len(df))')
+    L.append('        mlflow.log_param("features", str(FEATURES))')
+    L.append('        model.fit(X_train_s, y_train)')
+    L.append('        y_pred = model.predict(X_test_s)')
+    L.append('        y_prob = model.predict_proba(X_test_s)[:, 1]')
+    L.append('        metrics = {')
+    L.append('            "roc_auc":   round(roc_auc_score(y_test, y_prob), 4),')
+    L.append('            "precision": round(precision_score(y_test, y_pred, zero_division=0), 4),')
+    L.append('            "recall":    round(recall_score(y_test, y_pred, zero_division=0), 4),')
+    L.append('            "f1":        round(f1_score(y_test, y_pred, zero_division=0), 4),')
+    L.append('        }')
+    L.append('        mlflow.log_metrics(metrics)')
+    L.append('        mlflow.set_tag("autoai_project", "' + project + '")')
+    L.append('        mlflow.set_tag("model_path", MODEL_OUTPUT_PATH)')
+    L.append('        # Save model locally (artifact upload skipped - use mlflow server artifact store in prod)')
+    L.append('        with open(MODEL_OUTPUT_PATH, "wb") as fh:')
+    L.append('            pickle.dump(model, fh)')
+    L.append('        with open(SCALER_OUTPUT_PATH, "wb") as fh:')
+    L.append('            pickle.dump(scaler, fh)')
+    L.append('        run_id = run.info.run_id')
+    L.append('        print("\\nResults:")')
+    L.append('        for k, v in metrics.items():')
+    L.append('            print(f"  {k}: {v}")')
+    L.append('        print(classification_report(y_test, y_pred))')
+    L.append('        print(f"Run ID: {run_id}")')
+    L.append('        print(f"Model saved: {MODEL_OUTPUT_PATH}")')
+    L.append('    return metrics')
+    L.append('')
+    L.append('')
+    L.append('if __name__ == "__main__":')
+    L.append('    train()')
+
+    content = "\n".join(L)
+    return GeneratedFile(filename="train.py", content=content, language="python")

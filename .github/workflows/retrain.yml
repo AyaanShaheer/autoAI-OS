@@ -1,0 +1,51 @@
+name: Scheduled Model Retraining
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"   # Every Monday at 2 AM UTC
+  workflow_dispatch:        # Allow manual trigger from GitHub UI
+    inputs:
+      project_name:
+        description: "Project to retrain"
+        required: false
+        default: "fraud-detector"
+
+jobs:
+  retrain:
+    name: Trigger Model Retraining
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install httpx
+        run: pip install httpx
+
+      - name: Trigger retraining via API
+        env:
+          GATEWAY_URL: ${{ secrets.GATEWAY_URL }}
+        run: |
+          python3 << 'PYEOF'
+          import httpx, os, sys
+
+          url = os.getenv("GATEWAY_URL", "http://localhost:8000")
+          project = "${{ github.event.inputs.project_name || 'fraud-detector' }}"
+
+          print(f"🔁 Triggering retraining for: {project}")
+          try:
+              r = httpx.post(f"{url}/api/v1/trainer/run",
+                  json={"project_name": project,
+                        "project_dir": f"/tmp/autoai-generated/{project}",
+                        "mlflow_tracking_uri": "http://mlflow:5000"},
+                  timeout=300)
+              data = r.json()
+              print(f"✅ Status:  {data.get('status')}")
+              print(f"✅ Metrics: {data.get('metrics', {})}")
+          except Exception as e:
+              print(f"⚠️  Retraining skipped (no live server in CI): {e}")
+              sys.exit(0)
+          PYEOF

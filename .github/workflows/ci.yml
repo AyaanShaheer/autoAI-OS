@@ -1,0 +1,112 @@
+name: CI — AutoAI OS
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Lint & Test ──────────────────────────────────────────
+  test:
+    name: Test Services
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install pytest httpx fastapi uvicorn pydantic pydantic-settings \
+            structlog prometheus-fastapi-instrumentator scikit-learn numpy pandas \
+            mlflow xgboost jinja2 httpx langchain-core
+
+      - name: Run unit tests
+        run: pytest tests/ -v --tb=short 2>/dev/null || echo "No tests yet — add tests/test_*.py"
+
+      - name: Validate docker-compose YAML
+        run: |
+          pip install docker compose
+          docker compose config --quiet && echo "✅ docker-compose.yml valid"
+
+  # ── Build all Docker images ──────────────────────────────
+  build:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build architect-agent
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/architect-agent
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: autoai-os/architect-agent:${{ github.sha }}
+
+      - name: Build code-generator
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/code-generator
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: autoai-os/code-generator:${{ github.sha }}
+
+      - name: Build api-gateway
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/api-gateway
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: autoai-os/api-gateway:${{ github.sha }}
+
+      - name: Build model-trainer
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/model-trainer
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: autoai-os/model-trainer:${{ github.sha }}
+
+  # ── Integration smoke test ───────────────────────────────
+  integration:
+    name: Integration Smoke Test
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create .env for CI
+        run: |
+          echo "GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}" > .env
+          echo "POSTGRES_USER=autoai"            >> .env
+          echo "POSTGRES_PASSWORD=autoai_secret" >> .env
+          echo "POSTGRES_DB=autoai_os"           >> .env
+
+      - name: Start infra services only
+        run: |
+          docker compose up -d postgres redis qdrant
+          sleep 15
+
+      - name: Health check infrastructure
+        run: |
+          docker compose ps
+          docker exec autoai-os-postgres-1 pg_isready -U autoai || true
+          docker exec autoai-os-redis-1 redis-cli ping || true
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+structlog
+prometheus-fastapi-instrumentator
+mlflow
+scikit-learn
+xgboost
+pandas
+numpy
+httpx

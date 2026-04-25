@@ -1,44 +1,44 @@
-
-# Environment
-.env
-*.env.local
-
 # Python
 __pycache__/
 *.py[cod]
-.venv/
+*.pyo
+.pytest_cache/
 *.egg-info/
 dist/
-.ruff_cache/
-.pytest_cache/
-.mypy_cache/
-htmlcov/
-.coverage
-
-# Node
-node_modules/
-.next/
 build/
-dist/
+venv/
+.venv/
 
-# Infra
-.terraform/
-*.tfstate
-*.tfstate.backup
-*.tfvars
+# Environment
+.env
+.env.*
+!.env.example
+
+# Docker
+*.log
 
 # ML artifacts
 mlruns/
-artifacts/
 *.pkl
+*.joblib
+*.h5
 *.pt
-*.onnx
+*.pth
+/tmp/autoai-generated/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS
+.DS_Store
+Thumbs.db
 
 # IDE
 .vscode/
 .idea/
 *.swp
 
-# OS
-.DS_Store
-Thumbs.db
+# Generated code output
+/output/

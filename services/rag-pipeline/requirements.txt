@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+structlog
+prometheus-fastapi-instrumentator
+sentence-transformers
+qdrant-client
+transformers
+tokenizers
+httpx
